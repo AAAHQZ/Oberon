@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-05-01-oberon-agent-framework-design.md`
 
----
+***
 
 ## File Structure
 
@@ -69,18 +69,18 @@ oberon/
     └── hello_agent.py
 ```
 
----
+***
 
 ## Chunk 1: Project Setup + Core Types + EventBus
 
 ### Task 1.1: Create project skeleton
 
 **Files:**
+
 - Create: `pyproject.toml`
 - Create: `oberon/__init__.py`
 - Create: `tests/__init__.py`
 - Create: `tests/conftest.py`
-
 - [ ] **Step 1: Write pyproject.toml**
 
 ```toml
@@ -108,7 +108,7 @@ dev = [
 testpaths = ["tests"]
 ```
 
-- [ ] **Step 2: Create __init__.py files**
+- [ ] **Step 2: Create** __init__.py files
 
 ```python
 # oberon/__init__.py
@@ -149,15 +149,15 @@ git commit -m "chore: project skeleton with pyproject.toml and pytest config"
 ### Task 1.2: Core data types
 
 **Files:**
+
 - Create: `oberon/types.py`
 - Create: `tests/test_types.py`
-
 - [ ] **Step 1: Write failing tests for types**
 
 ```python
 # tests/test_types.py
 from oberon.types import (
-    Observation, ActionRequest, SubTask, AgentResult,
+    Observation, ActionResult, ActionRequest, SubTask, AgentResult,
     SandboxResult, ToolResult, MemorySearchResult,
 )
 
@@ -206,7 +206,21 @@ def test_tool_result():
 def test_memory_search_result():
     msr = MemorySearchResult(key="k1", value="v1", score=0.95)
     assert msr["score"] == 0.95
+
+def test_action_result():
+    ar = ActionResult(success=True, output="done", error=None)
+    assert ar["success"] is True
+    assert ar["output"] == "done"
+
+def test_action_result_with_artifacts():
+    ar = ActionResult(success=True, output="ok",
+                      artifacts={b"file.txt": b"content"})
+    assert ar["artifacts"][b"file.txt"] == b"content"
 ```
+
+- [ ] **Step 1b: Update expected test count**
+
+The test count changes from 9 to 11 due to the 2 new ActionResult tests.
 
 - [ ] **Step 2: Verify tests fail**
 
@@ -224,10 +238,19 @@ from dataclasses import dataclass, field
 from typing import TypedDict, Any
 
 
+class ActionResult(TypedDict, total=False):
+    """Kernel 执行 Agent 请求的 next_action 后返回的结果"""
+    success: bool
+    output: Any
+    error: str | None
+    artifacts: dict[str, bytes] | None  # from ToolResult
+    files: dict[str, bytes] | None      # from SandboxResult
+
+
 class Observation(TypedDict, total=False):
     task: str | None
     sub_results: list[dict] | None
-    action_result: dict | None
+    action_result: ActionResult | None
     events: list[dict] | None
     error: str | None
 
@@ -238,11 +261,12 @@ class ActionRequest(TypedDict):
     params: dict
 
 
-class SubTask(TypedDict):
+class SubTask(TypedDict, total=False):
     agent_type: str
     task: str
     allowed_tools: list[str]
     depth: int
+    memory_prefix: str | None      # None 时 Kernel 自动生成
 
 
 class AgentResult(TypedDict, total=False):
@@ -280,21 +304,21 @@ class MemorySearchResult(TypedDict):
 pytest tests/test_types.py -v
 ```
 
-Expected: 9 PASS
+Expected: 11 PASS
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add oberon/types.py tests/test_types.py
-git commit -m "feat: add core data types (Observation, ActionRequest, AgentResult, etc.)"
+git commit -m "feat: add core data types including ActionResult for execution feedback"
 ```
 
 ### Task 1.3: EventBus
 
 **Files:**
+
 - Create: `oberon/bus.py`
 - Create: `tests/test_bus.py`
-
 - [ ] **Step 1: Write failing tests**
 
 ```python
@@ -405,18 +429,18 @@ git add oberon/bus.py tests/test_bus.py
 git commit -m "feat: add EventBus with pub/sub and wildcard support"
 ```
 
----
+***
 
 ## Chunk 2: Memory Module
 
 ### Task 2.1: IMemory protocol + InMemoryBackend
 
 **Files:**
+
 - Create: `oberon/memory/__init__.py`
 - Create: `oberon/memory/protocol.py`
 - Create: `oberon/memory/in_memory.py`
 - Create: `tests/test_memory.py`
-
 - [ ] **Step 1: Write failing tests**
 
 ```python
@@ -635,8 +659,8 @@ git commit -m "feat: add IMemory protocol and InMemoryBackend with thread safety
 ### Task 2.2: MemoryNamespaceView
 
 **Files:**
-- Create: `oberon/memory/namespace.py`
 
+- Create: `oberon/memory/namespace.py`
 - [ ] **Step 1: Write failing tests**
 
 Add to `tests/test_memory.py`:
@@ -776,18 +800,18 @@ git add oberon/memory/namespace.py tests/test_memory.py
 git commit -m "feat: add MemoryNamespaceView for key-prefix isolation"
 ```
 
----
+***
 
 ## Chunk 3: Sandbox Module
 
 ### Task 3.1: ISandbox protocol + SubprocessSandbox
 
 **Files:**
+
 - Create: `oberon/sandbox/__init__.py`
 - Create: `oberon/sandbox/protocol.py`
 - Create: `oberon/sandbox/subprocess.py`
 - Create: `tests/test_sandbox.py`
-
 - [ ] **Step 1: Write failing tests**
 
 ```python
@@ -1016,18 +1040,18 @@ git add oberon/sandbox/ tests/test_sandbox.py
 git commit -m "feat: add ISandbox protocol and SubprocessSandbox"
 ```
 
----
+***
 
 ## Chunk 4: Tools Module
 
 ### Task 4.1: ITool protocol + ToolRegistry
 
 **Files:**
+
 - Create: `oberon/tools/__init__.py`
 - Create: `oberon/tools/protocol.py`
 - Create: `oberon/tools/registry.py`
 - Create: `tests/test_tools.py`
-
 - [ ] **Step 1: Write failing tests**
 
 ```python
@@ -1196,10 +1220,10 @@ git commit -m "feat: add ITool protocol and ToolRegistry"
 ### Task 4.2: Builtin tools (BashTool + TodoTool)
 
 **Files:**
+
 - Create: `oberon/tools/builtins/__init__.py`
 - Create: `oberon/tools/builtins/bash.py`
 - Create: `oberon/tools/builtins/todo.py`
-
 - [ ] **Step 1: Write failing tests**
 
 Add to `tests/test_tools.py`:
@@ -1388,19 +1412,19 @@ git add oberon/tools/builtins/ tests/test_tools.py
 git commit -m "feat: add BashTool and TodoTool builtin tools"
 ```
 
----
+***
 
 ## Chunk 5: Agent Protocol + Implementations + AgentPool
 
 ### Task 5.1: IAgent protocol + AgentRegistry + AgentPool
 
 **Files:**
+
 - Create: `oberon/agents/__init__.py`
 - Create: `oberon/agents/protocol.py`
 - Create: `oberon/agents/registry.py`
 - Create: `oberon/agents/pool.py`
 - Create: `tests/test_agents.py`
-
 - [ ] **Step 1: Write failing tests**
 
 ```python
@@ -1616,10 +1640,10 @@ git commit -m "feat: add IAgent protocol, AgentRegistry, and AgentPool"
 ### Task 5.2: ReactAgent, PlannerAgent, ExecutorAgent (stub implementations)
 
 **Files:**
+
 - Create: `oberon/agents/react.py`
 - Create: `oberon/agents/planner.py`
 - Create: `oberon/agents/executor.py`
-
 - [ ] **Step 1: Write tests for stub implementations**
 
 Add to `tests/test_agents.py`:
@@ -1810,20 +1834,20 @@ git add oberon/agents/react.py oberon/agents/planner.py oberon/agents/executor.p
 git commit -m "feat: add ReactAgent, PlannerAgent, ExecutorAgent stub implementations"
 ```
 
----
+***
 
 ## Chunk 6: Skill Module
 
 ### Task 6.1: ISkillLoader + FileSkillLoader + SkillRegistry
 
 **Files:**
+
 - Create: `oberon/skills/__init__.py`
 - Create: `oberon/skills/protocol.py`
 - Create: `oberon/skills/loader.py`
 - Create: `oberon/skills/registry.py`
 - Create: `tests/test_skills.py`
 - Create: `skills/code-reviewer/SKILL.md` (test fixture)
-
 - [ ] **Step 1: Create test skill file**
 
 ```markdown
@@ -2054,6 +2078,9 @@ from oberon.agents.protocol import IAgent
 
 
 class SkillRegistry:
+    """Skill 注册表。activate/deactivate 修改 agent 属性时假定
+    同一 agent 只被单线程操作（由 Kernel 的每 Agent 单线程事件循环保证）。
+    多 Agent 并发激活各自 skill 是安全的（_lock 保护内部共享状态）。"""
     def __init__(self, loader: ISkillLoader, search_paths: list[str]):
         self.loader = loader
         self.search_paths = search_paths
@@ -2142,16 +2169,16 @@ git add oberon/skills/ tests/test_skills.py tests/fixtures/
 git commit -m "feat: add Skill module with FileSkillLoader and SkillRegistry"
 ```
 
----
+***
 
 ## Chunk 7: SystemContext + Kernel + Integration
 
 ### Task 7.1: SystemContext
 
 **Files:**
+
 - Create: `oberon/context.py`
 - Create: `tests/test_context.py`
-
 - [ ] **Step 1: Write failing tests**
 
 ```python
@@ -2364,9 +2391,9 @@ git commit -m "feat: add SystemContext IoC container with agent injection"
 ### Task 7.2: AgentKernel + integration test
 
 **Files:**
+
 - Create: `oberon/kernel.py`
 - Create: `tests/test_kernel.py`
-
 - [ ] **Step 1: Write failing tests**
 
 ```python
@@ -2440,6 +2467,7 @@ Expected: FAIL
 # oberon/kernel.py
 import re
 import uuid
+import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from oberon.context import SystemContext
 from oberon.agents.protocol import IAgent, MAX_SPAWN_DEPTH
@@ -2454,30 +2482,42 @@ class AgentKernel:
         self._spawn_executor = ThreadPoolExecutor(max_workers=8)
 
     def run(self, task: str, agent_type: str = "react",
-            tool_names: list[str] | None = None) -> any:
+            tool_names: list[str] | None = None,
+            timeout: int | None = None) -> any:
+        """运行 Agent 事件循环并返回最终输出。
+        可恢复错误: 封装到 Observation.error，Agent 决定如何处理。
+        不可恢复错误: agent.step() 异常直接上抛。
+        timeout: 最大秒数，超时抛 TimeoutError。
+        """
         # 0. Check for /skill-name command
+        m = None
         if (m := re.match(r"^/(\S+)\s*(.*)", task)) and self.ctx.skills:
             skill_name = m.group(1)
             task = m.group(2) or task
-            # Skill activated during agent creation below
 
         # 1. Create root agent
         agent = self.ctx.create_agent(agent_type, tool_names)
         agent.depth = 0
         self.pool.add(agent)
-        # Handle /skill-name activation
         if m and self.ctx.skills:
             self.ctx.skills.activate_by_command(skill_name, agent)
 
         # 2. Event loop
         obs = Observation(task=task)
-        result = self._run_loop(agent, obs)
+        deadline = time.time() + timeout if timeout else None
+        result = self._run_loop(agent, obs, deadline)
         return result.get("output") if isinstance(result, dict) else result
 
-    def _run_loop(self, agent: IAgent, initial_obs: Observation) -> dict:
+    def _run_loop(self, agent: IAgent, initial_obs: Observation,
+                  deadline: float | None = None) -> dict:
         obs = initial_obs
         while True:
-            result = agent.step(obs)
+            if deadline and time.time() > deadline:
+                raise TimeoutError("Agent run timed out")
+            try:
+                result = agent.step(obs)
+            except Exception:
+                raise  # unrecoverable
             if result.get("sub_tasks"):
                 sub_results = self._spawn_and_wait(
                     agent, result["sub_tasks"], use_threads=True)
@@ -2506,9 +2546,10 @@ class AgentKernel:
                 else:
                     results.append(err)
             else:
-                prefix = f"sub:{st['agent_type']}:{uuid.uuid4().hex[:8]}"
+                prefix = st.get("memory_prefix") or \
+                         f"sub:{st['agent_type']}:{uuid.uuid4().hex[:8]}"
                 sub = self.ctx.create_agent(
-                    st["agent_type"], st.get("allowed_tools"),
+                    st["agent_type"], st.get("allowed_tools", []),
                     memory_prefix=prefix)
                 sub.depth = st["depth"]
                 self.pool.add(sub)
@@ -2616,15 +2657,15 @@ git add oberon/kernel.py tests/test_kernel.py
 git commit -m "feat: add AgentKernel with sub-agent scheduling and event loop"
 ```
 
----
+***
 
 ## Chunk 8: Examples + Final Wiring
 
 ### Task 8.1: Hello Agent example
 
 **Files:**
-- Create: `examples/hello_agent.py`
 
+- Create: `examples/hello_agent.py`
 - [ ] **Step 1: Write the example**
 
 ```python
@@ -2705,7 +2746,7 @@ git commit -m "feat: add hello_agent example demonstrating full stack"
 pytest tests/ -v --tb=short
 ```
 
-Expected: all tests PASS (~75+)
+Expected: all tests PASS (\~75+)
 
 - [ ] **Step 2: Verify import structure**
 
@@ -2717,7 +2758,7 @@ Expected: "OK"
 
 - [ ] **Step 3: Update README**
 
-```markdown
+````markdown
 # Oberon
 
 Lightweight Agent Framework — protocol-driven design with pluggable modules.
@@ -2733,7 +2774,7 @@ ctx = SystemContext(memory=InMemoryBackend()).register_agent(ReactAgent)
 kernel = AgentKernel(ctx)
 result = kernel.run("hello world", agent_type="react")
 print(result)  # hello world
-```
+````
 
 ## Architecture
 
@@ -2750,17 +2791,19 @@ print(result)  # hello world
 pip install -e ".[dev]"
 pytest tests/ -v
 ```
-```
+
+````
 
 - [ ] **Step 4: Commit final state**
 
 ```bash
 git add README.md
 git commit -m "docs: update README with quick start and architecture overview"
-```
+````
 
 - [ ] **Step 5: Run final check**
 
 ```bash
 pytest tests/ -v && echo "ALL PASS"
 ```
+

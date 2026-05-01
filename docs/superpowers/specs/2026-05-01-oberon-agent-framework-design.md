@@ -57,12 +57,21 @@ Oberon 是一个轻量级通用 Agent 框架，核心设计目标：
 所有模块共享的基础数据类型。
 
 ```python
+# ---- 动作执行结果：Kernel → Agent ----
+class ActionResult(TypedDict, total=False):
+    """Kernel 执行 Agent 请求的 next_action 后返回的结果"""
+    success: bool
+    output: Any
+    error: str | None
+    artifacts: dict[str, bytes] | None  # 来自 ToolResult
+    files: dict[str, bytes] | None      # 来自 SandboxResult
+
 # ---- 观察：Kernel → Agent ----
-class Observation(TypedDict):
+class Observation(TypedDict, total=False):
     """每次 step() 时 Kernel 传递给 Agent 的输入"""
     task: str | None                    # 初始任务描述（首次 step）
     sub_results: list[dict] | None      # SubAgent 返回的结果列表
-    action_result: dict | None          # 上次 next_action 的执行结果
+    action_result: ActionResult | None  # 上次 next_action 的执行结果
     events: list[dict] | None           # 自上次 step 以来订阅到的事件
     error: str | None                   # 上一步发生的错误（如果有）
 
@@ -74,11 +83,12 @@ class ActionRequest(TypedDict):
     params: dict                        # 动作参数
 
 # ---- Agent 返回：Agent.step() → Kernel ----
-class SubTask(TypedDict):
+class SubTask(TypedDict, total=False):
     agent_type: str
     task: str
     allowed_tools: list[str]
     depth: int                          # 父 agent 的 depth + 1（根 Agent depth=0）
+    memory_prefix: str | None           # 指定 SubAgent 的 memory 前缀；None 时 Kernel 自动生成
 
 class AgentResult(TypedDict):
     """Agent.step() 的返回值。sub_tasks / next_action / done 三者互斥：
@@ -373,7 +383,7 @@ class ISkillLoader(ABC):
 class SkillRegistry:
     catalog: dict[str, SkillMetadata]              # 已发现的 skill 元数据
     active: dict[str, str]                          # 已激活 skill {name: full_content}
-    _lock: threading.Lock                           # 保护 active dict 的并发访问
+    _lock: threading.Lock                           # 保护 active/catalog 等内部状态的并发访问
 
     def __init__(self, loader: ISkillLoader, search_paths: list[str]): ...
 
@@ -396,6 +406,8 @@ class SkillRegistry:
 3. 将 skill 名加入 `agent.active_skills`
 4. 重建 `agent.system_prompt_extra`：将 `active` dict 中所有 skill 的完整内容按激活顺序拼接
 5. 若 `auto_approve: true`，将 `skill.tools` 加入 `agent.auto_approved_tools`（并集）
+
+> **线程安全约定：** activate/deactivate 方法修改 agent 属性（active_skills、system_prompt_extra、auto_approved_tools）时假设同一 agent 只被单线程操作。此约束由 Kernel 的每 Agent 单线程事件循环保证。多 Agent 并发激活各自 skill 是安全的（SkillRegistry 内部用 `_lock` 保护共享状态）。
 
 **停用时：**
 1. 从 `active` dict 移除该 skill 的内容
@@ -468,7 +480,21 @@ class AgentKernel:
         self._spawn_executor = ThreadPoolExecutor(max_workers=8)
 
     def run(self, task: str, agent_type: str = "react",
-            tool_names: list[str] | None = None) -> Any:
+            tool_names: list[str] | None = None,
+            timeout: int | None = None) -> Any:
+        """运行 Agent 事件循环并返回最终输出。
+
+        返回: AgentResult.output 的值（类型由 Agent 实现决定）。
+
+        异常策略:
+        - 可恢复错误（工具失败、沙箱超时等）: 封装到 Observation.error，
+          Agent 通过 step() 决定如何处理，循环继续。
+        - 不可恢复错误（agent.step() 抛异常、SystemContext 未初始化）:
+          直接上抛，终止循环。
+
+        timeout: 整个事件循环的最大执行秒数（None = 无限制）。
+                 超时时抛出 TimeoutError。
+        """
         # 0. 检测 /skill-name 命令 → SkillRegistry.activate_by_command
         # 1. create_agent → pool.add → 设置 depth=0（根 Agent）
         # 2. 事件循环（step → sub_tasks → spawn → collect → step...）
@@ -478,25 +504,33 @@ class AgentKernel:
 
 ```
 obs = Observation(task=task)
+deadline = time.time() + timeout if timeout else None
 
 while True:
-    result = agent.step(obs)           # Agent 产生下一步
+    if deadline and time.time() > deadline:
+        raise TimeoutError(f"Agent '{agent_type}' exceeded timeout of {timeout}s")
 
-    if result.sub_tasks:
-        sub_results = self._spawn_and_wait(agent, result.sub_tasks, use_threads=True)
+    try:
+        result = agent.step(obs)       # Agent 产生下一步
+    except Exception:
+        raise  # agent.step() 异常属于不可恢复错误
+
+    if result.get("sub_tasks"):
+        sub_results = self._spawn_and_wait(agent, result["sub_tasks"],
+                                           use_threads=True)
         obs = Observation(sub_results=sub_results)
         continue
 
-    if result.next_action:
-        action_result = self._execute_action(agent, result.next_action)
+    if result.get("next_action"):
+        action_result = self._execute_action(agent, result["next_action"])
         obs = Observation(action_result=action_result)
         continue
 
-    if result.done:
-        return result.output
+    if result.get("done"):
+        return result["output"]
 
-    # Agent 必须返回三种结果之一，否则视为 done
-    return result.output
+    # sub_tasks / next_action / done 互斥，三者都不满足时视为 done
+    return result.get("output")
 ```
 
 **SubAgent 并发生成逻辑：**
@@ -518,8 +552,8 @@ def _spawn_and_wait(self, parent: IAgent, sub_tasks: list[SubTask],
             else:
                 results.append(err)
         else:
-            prefix = f"sub:{st['agent_type']}:{uuid.uuid4().hex[:8]}"
-            sub = self.ctx.create_agent(st["agent_type"], st["allowed_tools"],
+            prefix = st.get("memory_prefix") or f"sub:{st['agent_type']}:{uuid.uuid4().hex[:8]}"
+            sub = self.ctx.create_agent(st["agent_type"], st.get("allowed_tools", []),
                                         memory_prefix=prefix)
             sub.depth = st["depth"]
             self.pool.add(sub)
