@@ -97,3 +97,57 @@ class TestInMemoryBackend:
         for t in threads:
             t.join()
         assert len(errors) == 0
+
+
+from oberon.memory.namespace import MemoryNamespaceView
+
+class TestMemoryNamespaceView:
+    def test_save_and_get_prefixed(self):
+        base = InMemoryBackend()
+        view = MemoryNamespaceView(base, prefix="agent:A:")
+        view.save("k1", "v1")
+        assert base.get("agent:A:k1") == "v1"
+        assert view.get("k1") == "v1"
+
+    def test_get_nonexistent(self):
+        base = InMemoryBackend()
+        view = MemoryNamespaceView(base, prefix="agent:A:")
+        assert view.get("missing") is None
+
+    def test_namespace_isolation(self):
+        base = InMemoryBackend()
+        view_a = MemoryNamespaceView(base, prefix="agent:A:")
+        view_b = MemoryNamespaceView(base, prefix="agent:B:")
+        view_a.save("x", "a-x")
+        view_b.save("x", "b-x")
+        assert view_a.get("x") == "a-x"
+        assert view_b.get("x") == "b-x"
+
+    def test_search_returns_stripped_keys(self):
+        base = InMemoryBackend()
+        view = MemoryNamespaceView(base, prefix="agent:A:")
+        view.save("key1", "hello world")
+        results = view.search("hello")
+        assert len(results) == 1
+        assert results[0]["key"] == "key1"
+
+    def test_forget(self):
+        base = InMemoryBackend()
+        view = MemoryNamespaceView(base, prefix="agent:A:")
+        view.save("k", "v")
+        assert view.forget("k") is True
+        assert view.get("k") is None
+
+    def test_clear(self):
+        base = InMemoryBackend()
+        view = MemoryNamespaceView(base, prefix="agent:A:")
+        view.save("a", 1)
+        view.save("b", 2)
+        view.clear()
+        assert view.get("a") is None
+        assert view.get("b") is None
+
+    def test_delegates_to_base(self):
+        base = InMemoryBackend()
+        view = MemoryNamespaceView(base, prefix="ns:")
+        assert isinstance(view, IMemory)
