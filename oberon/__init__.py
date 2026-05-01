@@ -1,0 +1,1 @@
+"""Oberon — Lightweight Agent Framework."""
