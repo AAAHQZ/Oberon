@@ -1,6 +1,6 @@
 # oberon/agents/executor.py
 from oberon.agents.protocol import IAgent
-from oberon.types import Observation, AgentResult, ActionRequest
+from oberon.types import Observation, AgentResult
 
 
 class ExecutorAgent(IAgent):
@@ -10,18 +10,17 @@ class ExecutorAgent(IAgent):
         self.was_reset = False
 
     def step(self, obs: Observation) -> AgentResult:
-        # If we received an action result from a previous tool call, return it
         if obs.get("action_result"):
             return AgentResult(done=True, output=obs["action_result"].get("output", ""))
 
-        # Get available tools
         tools = self.tools.list()
         if not tools:
             return AgentResult(done=True, output="no tools available")
 
-        # Execute the first tool and return the result
         tool = tools[0]
-        result = tool.execute()
+        task = obs.get("task", "")
+        params = {"command": task} if hasattr(tool, "name") and tool.name == "bash" else {}
+        result = tool.execute(**params)
         return AgentResult(done=True, output=result.output)
 
     def reset(self) -> None:
