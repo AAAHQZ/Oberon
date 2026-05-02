@@ -12,7 +12,7 @@ class PlannerAgent(IAgent):
 
     def step(self, obs: Observation) -> AgentResult:
         if obs.get("sub_results"):
-            outputs = [r.get("output", "") for r in obs["sub_results"]]
+            outputs = [r.get("output") or "" for r in obs["sub_results"]]
             return AgentResult(done=True, output="\n".join(outputs))
         if not self._submitted:
             self._submitted = True
